@@ -7,6 +7,7 @@ import { $, esc, signed, signClass, voteHTML, sortedTeams, toast, friendly, conn
 import { showQR } from "./qr.js";
 import { scoreTableHTML } from "./table.js";
 import { downloadGames } from "./download.js";
+import { noteEditor } from "./note.js";
 
 const app = $("#app");
 const gameId = new URLSearchParams(location.search).get("g")?.trim().toUpperCase() || null;
@@ -15,6 +16,7 @@ const key = new URLSearchParams(location.hash.slice(1)).get("k");
 let api;
 let game = null;        // latest live snapshot
 let working = false;    // an action is in progress: buttons are disabled
+let note;                // the event note editor
 let resuming = false;   // finishing an interrupted reveal
 const codes = {};       // Reset phone codes shown on this device: teamId -> { code, owner }
 
@@ -135,6 +137,7 @@ async function openGame() {
       <p class="link-text">${esc(pageLink("play.html", gameId))}</p>
     </section>
     <div id="screen"></div>
+    <details class="card" id="note-card"><summary>Event note</summary><div id="note"></div></details>
     <details class="card" id="links">
       <summary>Links for this game</summary>
       ${linkRow("Big screen (projector)", pageLink("screen.html", gameId), true)}
@@ -148,6 +151,8 @@ async function openGame() {
   $("#hold").addEventListener("click", onAction);
   $("#join-toggle").addEventListener("click", onAction);
   showQR($("#qr"), pageLink("play.html", gameId));
+  note = noteEditor($("#note"), { id: "event-note", save: (text) => api.setNote(gameId, text) });
+  api.watchNote(gameId, (text) => note.update(text));
 
   api.watchGame(gameId, (snapshot) => {
     game = snapshot;
@@ -474,6 +479,7 @@ function onAction(event) {
       if (!confirm(`Cancel moving ${name}? Their current phone keeps playing for the team.`)) return;
       return run(() => api.cancelMove(gameId, teamId));
     case "download":
-      return run(async () => downloadGames([await api.getGame(gameId)]));
+      if (note.unsaved()) return toast("The event note isn't saved yet. Save it, then download again.");
+      return run(async () => downloadGames([{ ...(await api.getGame(gameId)), note: await api.getNote(gameId) }]));
   }
 }

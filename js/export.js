@@ -2,7 +2,7 @@
 // the pages hand these to the Excel library to build the .xlsx file.
 import { buildTable } from "./scoring.js";
 
-// game: { id, createdAt, settings, state, teams, results } as stored in the database.
+// game: { id, createdAt, settings, state, teams, results, note } as stored in the database.
 
 const pad = (n) => String(n).padStart(2, "0");
 
@@ -45,6 +45,9 @@ export function sheetName(game) {
   return `${formatDate(game.createdAt, false)} ${game.id}`;
 }
 
+// Excel shows line breaks badly inside a cell, so each line of the note gets its own row.
+const noteLines = (note) => (note ?? "").trim().split(/\r?\n/);
+
 // One sheet per game: details at the top, then one row per team.
 export function gameSheetRows(game) {
   const { settings } = game;
@@ -57,6 +60,7 @@ export function gameSheetRows(game) {
     ["Rounds", settings.rounds],
     ["Starting points", settings.startingPoints],
     ["Scoring", scoringText(settings.scoring)],
+    ...noteLines(game.note).map((line, i) => [i === 0 ? "Event note" : "", line]),
     [],
     ["Team", ...roundHeaders(settings.rounds), "Total", "Note"],
     ...table.rows.map((row) => [
@@ -68,13 +72,13 @@ export function gameSheetRows(game) {
 // "All games" sheet: one row per team per game, newest game first, for filtering and comparing.
 export function overviewRows(games) {
   const maxRounds = Math.max(0, ...games.map((g) => g.settings.rounds));
-  const header = ["Date", "Game code", "Status", "Team", "Removed", ...roundHeaders(maxRounds), "Total"];
+  const header = ["Date", "Game code", "Status", "Team", "Removed", ...roundHeaders(maxRounds), "Total", "Event note"];
   const rows = [...games]
     .sort((a, b) => b.createdAt - a.createdAt)
     .flatMap((game) =>
       buildTable(game.settings, game.teams, game.results).rows.map((row) => [
         formatDate(game.createdAt), game.id, statusText(game), row.name, row.removed ? "Yes" : "",
-        ...roundCells(row.cells, maxRounds), row.total
+        ...roundCells(row.cells, maxRounds), row.total, noteLines(game.note).join(" / ")
       ])
     );
   return [header, ...rows];

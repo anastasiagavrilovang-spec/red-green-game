@@ -54,6 +54,14 @@ const STEPS = [
     await ctx.host.setShowJoin(ctx.gameId, true);
     await ctx.host.setShowJoin(ctx.gameId, false);
   } },
+  { label: "Event note is saved, and hidden from teams", go: async () => {
+    const { host, gameId, phones } = ctx;
+    await host.setNote(gameId, "Check note");
+    expect([await host.getNote(gameId)], ["Check note"], "Event note");
+    let hidden = false;
+    try { await phones[0].getNote(gameId); } catch (error) { hidden = /permission/i.test(error.message); }
+    if (!hidden) throw new Error("A team phone wasn't refused the event note");
+  } },
   { label: "Round 2 and end of game: totals are right", go: async () => {
     const { host, gameId, phones, newPhone, ids } = ctx;
     await host.nextRound(gameId, 1); // works only once the hold is lifted

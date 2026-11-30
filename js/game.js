@@ -7,6 +7,7 @@ export class GameError extends Error {}
 const ID_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no look-alikes (O/0, I/1)
 const KEY_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 export const NAME_MAX = 24;
+export const NOTE_MAX = 5000;
 const FORBIDDEN = /[.$#[\]/]/;
 
 function randomString(length, chars) {
@@ -332,6 +333,19 @@ export function createGameApi({ db, auth, fb }) {
       await fb.update(g(gameId), {
         [`rejoinCodes/${teamId}`]: null, [`rejoinAttempts/${teamId}`]: null, [`moving/${teamId}`]: null
       });
+    },
+
+    // ---------- event note (facilitators and Records only; team phones can't read it) ----------
+
+    // Kept out of watchGame on purpose: team phones use that, and would be refused.
+    watchNote: (gameId, onChange) =>
+      fb.onValue(g(gameId, "note"), (snap) => onChange(snap.val() ?? ""), (error) => console.error(error)),
+
+    getNote: async (gameId) => (await read(gameId, "note")) ?? "",
+
+    async setNote(gameId, text) {
+      if (text.length > NOTE_MAX) throw new GameError(`Please use at most ${NOTE_MAX} characters`);
+      await fb.set(g(gameId, "note"), text.trim() ? text : null);
     },
 
     // ---------- records ----------

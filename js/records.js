@@ -2,6 +2,7 @@
 import { connect } from "./firebase.js";
 import { formatDate, statusText } from "./export.js";
 import { downloadGames } from "./download.js";
+import { noteEditor } from "./note.js";
 import { $, esc, toast, friendly, store, connectionBanner } from "./ui.js";
 
 const app = $("#app");
@@ -10,6 +11,7 @@ const keyFromHash = new URLSearchParams(location.hash.slice(1)).get("k");
 let api;
 let games = [];
 const selected = new Set();
+const notes = new Map(); // game id -> its note editor
 
 main();
 
@@ -98,13 +100,12 @@ function render() {
       <a class="button secondary wide" href="host.html">Back to the facilitator page</a>`;
     return;
   }
-  const all = selected.size === games.length;
   app.innerHTML = `
     <h1>Past games</h1>
     <section class="card">
       <div class="row-buttons records-actions">
-        <button class="secondary small" id="all">${all ? "Clear selection" : "Select all"}</button>
-        <button class="small" id="download" ${selected.size ? "" : "disabled"}>Download selected${selected.size ? ` (${selected.size})` : ""}</button>
+        <button class="secondary small" id="all"></button>
+        <button class="small" id="download"></button>
       </div>
       <ul class="records-list">${games.map((game) => `
         <li>
@@ -115,23 +116,51 @@ function render() {
               <span class="small muted">${teamCount(game)} teams · ${esc(statusText(game))}</span>
             </span>
           </label>
+          <details class="record-note"><summary class="small">Event note${game.note ? " ✓" : ""}</summary><div data-note="${esc(game.id)}"></div></details>
         </li>`).join("")}
       </ul>
     </section>
     <a class="button secondary wide" href="host.html">Back to the facilitator page</a>`;
 
+  // Only the buttons and boxes change when ticking, so a note being typed is never redrawn.
+  const showSelection = () => {
+    $("#all").textContent = selected.size === games.length ? "Clear selection" : "Select all";
+    $("#download").textContent = `Download selected${selected.size ? ` (${selected.size})` : ""}`;
+    $("#download").disabled = !selected.size;
+    for (const box of app.querySelectorAll("input[data-id]")) box.checked = selected.has(box.dataset.id);
+  };
+  showSelection();
+
+  for (const game of games) {
+    const el = app.querySelector(`[data-note="${game.id}"]`);
+    const show = (text) => {
+      game.note = text;
+      el.previousElementSibling.textContent = `Event note${text.trim() ? " ✓" : ""}`;
+    };
+    const editor = noteEditor(el, {
+      id: `note-${game.id}`, value: game.note,
+      save: async (text) => { await api.setNote(game.id, text); show(text); }
+    });
+    notes.set(game.id, editor);
+    api.watchNote(game.id, (text) => {
+      editor.update(text);
+      if (!editor.unsaved()) show(text);
+    });
+  }
+
   $("#all").addEventListener("click", () => {
-    if (all) selected.clear();
+    if (selected.size === games.length) selected.clear();
     else for (const game of games) selected.add(game.id);
-    render();
+    showSelection();
   });
   app.querySelectorAll("input[data-id]").forEach((box) =>
     box.addEventListener("change", () => {
       box.checked ? selected.add(box.dataset.id) : selected.delete(box.dataset.id);
-      render();
+      showSelection();
     }));
   $("#download").addEventListener("click", async (event) => {
     const button = event.currentTarget;
+    if ([...selected].some((id) => notes.get(id)?.unsaved())) return toast("An event note isn't saved yet. Save it, then download again.");
     button.disabled = true;
     try {
       await downloadGames(games.filter((game) => selected.has(game.id)));
